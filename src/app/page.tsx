@@ -6,7 +6,7 @@ import {
   Zap, Search, Play, Square, Sun, Moon,
   Globe, Mail, Phone, Shield, CheckCircle2,
   AlertCircle, Loader2, Download, Trash2, Clock, Database,
-  Filter, ChevronLeft, ChevronRight, ChevronDown, X, Table2, Activity, LogOut
+  Filter, ChevronLeft, ChevronRight, ChevronDown, X, Table2, Activity, LogOut, Copy
 } from "lucide-react";
 import type { User } from "@supabase/supabase-js";
 import { API, apiFetch, getToken } from "@/lib/api";
@@ -15,7 +15,7 @@ import { displayName, useRequireAuth } from "@/lib/auth";
 type Status = "idle" | "running" | "done" | "stopped" | "error";
 type Tab = "extractor" | "history" | "data";
 
-interface Stats { total?: number; with_website?: number; with_email?: number; with_phone?: number; with_license?: number; }
+interface Stats { total?: number; with_website?: number; with_email?: number; with_phone?: number; with_license?: number; duplicates_removed?: number; }
 interface Batch { batch_id: string; source_url: string; mode: string; created_at: string; count: number; }
 interface DataRecord { id: number; name: string; website: string; emails: string; phone: string; state: string; mode: string; created_at: string; }
 
@@ -410,7 +410,7 @@ function Dashboard({ user, onSignOut }: { user: User; onSignOut: () => void }) {
                 {/* Stats */}
                 {isDone && stats.total != null && stats.total > 0 && (
                   <motion.div
-                    className="grid grid-cols-4 gap-2.5 mb-5"
+                    className="grid grid-cols-5 gap-2.5 mb-5"
                     initial={{ opacity: 0, y: 8 }}
                     animate={{ opacity: 1, y: 0 }}
                     transition={{ duration: 0.4 }}
@@ -420,6 +420,7 @@ function Dashboard({ user, onSignOut }: { user: User; onSignOut: () => void }) {
                       { icon: Mail, label: "Email", val: stats.with_email, bg: "bg-fast/5 border-fast/20" },
                       { icon: Phone, label: "Phone", val: stats.with_phone, bg: "bg-deep/5 border-deep/20" },
                       { icon: Shield, label: "License", val: stats.with_license, bg: "bg-card border-border" },
+                      { icon: Copy, label: "Duplicates", val: stats.duplicates_removed, bg: "bg-red-50 border-red-200 dark:bg-red-500/5 dark:border-red-500/20" },
                     ].map(({ icon: I, label, val, bg }) => (
                       <div key={label} className={`${bg} border rounded-xl p-3.5 text-center transition-transform
                                                     hover:scale-[1.03] cursor-default`}>
