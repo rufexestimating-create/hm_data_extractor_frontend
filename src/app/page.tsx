@@ -87,7 +87,24 @@ function Dashboard({ user, onSignOut }: { user: User; onSignOut: () => void }) {
       es.close(); esRef.current = null;
     });
     es.addEventListener("status", (e) => { const d = JSON.parse(e.data); if (d.status === "idle") { es.close(); esRef.current = null; } });
-    es.onerror = () => { es.close(); esRef.current = null; setStatus((p) => p === "running" ? "error" : p); };
+    es.onerror = () => {
+      es.close(); esRef.current = null;
+      setTimeout(async () => {
+        try {
+          const r = await apiFetch("/api/status");
+          if (!r.ok) return;
+          const d = await r.json();
+          if (d.status === "running") {
+            setStatus("running"); setProgress(d.progress || 0);
+            await attachStream();
+          } else {
+            setStatus((p) => p === "running" ? "error" : p);
+          }
+        } catch {
+          setStatus((p) => p === "running" ? "error" : p);
+        }
+      }, 2000);
+    };
   }, []);
 
   const startExtraction = useCallback(async () => {
@@ -368,7 +385,7 @@ function Dashboard({ user, onSignOut }: { user: User; onSignOut: () => void }) {
                     {isRunning ? "Extracting..." : "Start Extraction"}
                   </button>
                   <button
-                    onClick={stopExtraction} disabled={!isRunning}
+                    onClick={stopExtraction} disabled={status !== "running" && status !== "error"}
                     className="px-5 py-3 rounded-xl border border-border text-text-secondary cursor-pointer
                                hover:border-danger/40 hover:text-danger transition-all duration-200
                                disabled:opacity-20 disabled:cursor-not-allowed active:scale-[0.98]"
