@@ -3,7 +3,7 @@
 import { useState, useRef, useEffect, useCallback } from "react";
 import { motion, AnimatePresence } from "framer-motion";
 import {
-  Zap, Search, Play, Square, Sun, Moon,
+  Zap, Search, Play, Square, Sun, Moon, Pause, RotateCcw,
   Globe, Mail, Phone, Shield, CheckCircle2,
   AlertCircle, Loader2, Download, Trash2, Clock, Database,
   Filter, ChevronLeft, ChevronRight, ChevronDown, X, Table2, Activity, LogOut, Copy
@@ -12,7 +12,7 @@ import type { User } from "@supabase/supabase-js";
 import { API, apiFetch, getToken } from "@/lib/api";
 import { displayName, useRequireAuth } from "@/lib/auth";
 
-type Status = "idle" | "running" | "done" | "stopped" | "error";
+type Status = "idle" | "running" | "paused" | "done" | "stopped" | "error";
 type Tab = "extractor" | "history" | "data";
 
 interface Stats { total?: number; with_website?: number; with_email?: number; with_phone?: number; with_license?: number; duplicates_removed?: number; }
@@ -94,14 +94,14 @@ function Dashboard({ user, onSignOut }: { user: User; onSignOut: () => void }) {
           const r = await apiFetch("/api/status");
           if (!r.ok) return;
           const d = await r.json();
-          if (d.status === "running") {
-            setStatus("running"); setProgress(d.progress || 0);
+          if (d.status === "running" || d.status === "paused") {
+            setStatus(d.status); setProgress(d.progress || 0);
             await attachStream();
           } else {
-            setStatus((p) => p === "running" ? "error" : p);
+            setStatus((p) => (p === "running" || p === "paused") ? "error" : p);
           }
         } catch {
-          setStatus((p) => p === "running" ? "error" : p);
+          setStatus((p) => (p === "running" || p === "paused") ? "error" : p);
         }
       }, 2000);
     };
@@ -128,6 +128,8 @@ function Dashboard({ user, onSignOut }: { user: User; onSignOut: () => void }) {
   }, [url, mode, pageFrom, pageTo, attachStream]);
 
   const stopExtraction = async () => { try { await apiFetch("/api/stop", { method: "POST" }); } catch {} };
+  const pauseExtraction = async () => { try { await apiFetch("/api/pause", { method: "POST" }); setStatus("paused"); } catch {} };
+  const resumeExtraction = async () => { try { await apiFetch("/api/resume", { method: "POST" }); setStatus("running"); } catch {} };
 
   // Resume tracking a job that's still running on the backend after a page reload/navigation,
   // so the UI doesn't fall out of sync and block the user from starting or stopping it.
@@ -137,8 +139,8 @@ function Dashboard({ user, onSignOut }: { user: User; onSignOut: () => void }) {
         const r = await apiFetch("/api/status");
         if (!r.ok) return;
         const d = await r.json();
-        if (d.status === "running") {
-          setStatus("running"); setProgress(d.progress || 0); setResultCount(d.result_count || 0);
+        if (d.status === "running" || d.status === "paused") {
+          setStatus(d.status); setProgress(d.progress || 0); setResultCount(d.result_count || 0);
           if (d.stats) setStats(d.stats);
           await attachStream();
         }
@@ -205,6 +207,8 @@ function Dashboard({ user, onSignOut }: { user: User; onSignOut: () => void }) {
   }, [tab, dmBatchId, dmSearch, fetchDmData]);
 
   const isRunning = status === "running";
+  const isPaused = status === "paused";
+  const isActive = isRunning || isPaused;
   const isDone = status === "done";
 
   return (
@@ -301,12 +305,12 @@ function Dashboard({ user, onSignOut }: { user: User; onSignOut: () => void }) {
                     <input
                       type="url" value={url} onChange={(e) => setUrl(e.target.value)}
                       placeholder="Paste directory URL here..."
-                      disabled={isRunning}
+                      disabled={isActive}
                       className="flex-1 bg-transparent text-sm text-text placeholder:text-text-muted
                                  disabled:opacity-40 outline-none"
-                      onKeyDown={(e) => e.key === "Enter" && !isRunning && startExtraction()}
+                      onKeyDown={(e) => e.key === "Enter" && !isActive && startExtraction()}
                     />
-                    {url && !isRunning && (
+                    {url && !isActive && (
                       <button onClick={() => setUrl("")} className="text-text-muted hover:text-text-secondary cursor-pointer"><X size={14} /></button>
                     )}
                   </div>
@@ -316,7 +320,7 @@ function Dashboard({ user, onSignOut }: { user: User; onSignOut: () => void }) {
                 <div className="flex items-stretch gap-3 mb-5">
                   {/* Fast */}
                   <button
-                    onClick={() => setMode("fast")} disabled={isRunning}
+                    onClick={() => setMode("fast")} disabled={isActive}
                     className={`glow-fast flex-1 flex items-center gap-3 p-3.5 rounded-xl border transition-all duration-200
                                cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed
                       ${mode === "fast" ? "border-fast/40 bg-fast/5" : "border-border hover:border-border-hover"}`}
@@ -332,7 +336,7 @@ function Dashboard({ user, onSignOut }: { user: User; onSignOut: () => void }) {
 
                   {/* Deep */}
                   <button
-                    onClick={() => setMode("deep")} disabled={isRunning}
+                    onClick={() => setMode("deep")} disabled={isActive}
                     className={`glow-deep flex-1 flex items-center gap-3 p-3.5 rounded-xl border transition-all duration-200
                                cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed
                       ${mode === "deep" ? "border-deep/40 bg-deep/5" : "border-border hover:border-border-hover"}`}
@@ -353,7 +357,7 @@ function Dashboard({ user, onSignOut }: { user: User; onSignOut: () => void }) {
                       <input
                         type="text" value={pageFrom} placeholder="1"
                         onChange={(e) => { if (/^\d{0,4}$/.test(e.target.value)) setPageFrom(e.target.value); }}
-                        disabled={isRunning}
+                        disabled={isActive}
                         className="w-10 bg-transparent text-center text-sm text-text font-semibold outline-none
                                    placeholder:text-text-muted/40 disabled:opacity-40 mt-0.5"
                       />
@@ -364,7 +368,7 @@ function Dashboard({ user, onSignOut }: { user: User; onSignOut: () => void }) {
                       <input
                         type="text" value={pageTo} placeholder="All"
                         onChange={(e) => { if (/^\d{0,4}$/.test(e.target.value)) setPageTo(e.target.value); }}
-                        disabled={isRunning}
+                        disabled={isActive}
                         className="w-10 bg-transparent text-center text-sm text-text font-semibold outline-none
                                    placeholder:text-text-muted/40 disabled:opacity-40 mt-0.5"
                       />
@@ -374,18 +378,39 @@ function Dashboard({ user, onSignOut }: { user: User; onSignOut: () => void }) {
 
                 {/* Action Buttons */}
                 <div className="flex gap-3 mb-5">
+                  {isPaused ? (
+                    <button
+                      onClick={resumeExtraction}
+                      className="flex-1 flex items-center justify-center gap-2 py-3 rounded-xl font-semibold text-sm
+                                 bg-accent text-white cursor-pointer transition-all duration-200
+                                 hover:bg-accent-hover active:scale-[0.98]"
+                    >
+                      <RotateCcw size={14} /> Resume Extraction
+                    </button>
+                  ) : (
+                    <button
+                      onClick={startExtraction} disabled={isActive || !url.trim()}
+                      className="flex-1 flex items-center justify-center gap-2 py-3 rounded-xl font-semibold text-sm
+                                 bg-accent text-white cursor-pointer transition-all duration-200
+                                 hover:bg-accent-hover active:scale-[0.98]
+                                 disabled:opacity-30 disabled:cursor-not-allowed"
+                    >
+                      {isRunning ? <Loader2 size={16} className="animate-spin" /> : <Play size={14} fill="currentColor" />}
+                      {isRunning ? "Extracting..." : "Start Extraction"}
+                    </button>
+                  )}
+                  {isRunning && (
+                    <button
+                      onClick={pauseExtraction}
+                      className="px-5 py-3 rounded-xl border border-amber-400/40 text-amber-500 cursor-pointer
+                                 hover:bg-amber-500/10 transition-all duration-200 active:scale-[0.98]"
+                      title="Pause"
+                    >
+                      <Pause size={14} />
+                    </button>
+                  )}
                   <button
-                    onClick={startExtraction} disabled={isRunning || !url.trim()}
-                    className="flex-1 flex items-center justify-center gap-2 py-3 rounded-xl font-semibold text-sm
-                               bg-accent text-white cursor-pointer transition-all duration-200
-                               hover:bg-accent-hover active:scale-[0.98]
-                               disabled:opacity-30 disabled:cursor-not-allowed"
-                  >
-                    {isRunning ? <Loader2 size={16} className="animate-spin" /> : <Play size={14} fill="currentColor" />}
-                    {isRunning ? "Extracting..." : "Start Extraction"}
-                  </button>
-                  <button
-                    onClick={stopExtraction} disabled={status !== "running" && status !== "error"}
+                    onClick={stopExtraction} disabled={!isActive && status !== "error"}
                     className="px-5 py-3 rounded-xl border border-border text-text-secondary cursor-pointer
                                hover:border-danger/40 hover:text-danger transition-all duration-200
                                disabled:opacity-20 disabled:cursor-not-allowed active:scale-[0.98]"
@@ -395,15 +420,16 @@ function Dashboard({ user, onSignOut }: { user: User; onSignOut: () => void }) {
                 </div>
 
                 {/* Progress */}
-                {(isRunning || isDone || status === "stopped" || status === "error") && (
+                {(isActive || isDone || status === "stopped" || status === "error") && (
                   <div className="mb-5">
                     <div className="flex items-center justify-between mb-2">
                       <div className="flex items-center gap-2">
                         {isRunning && <Activity size={12} className="text-accent animate-pulse" />}
+                        {isPaused && <Pause size={12} className="text-warning" />}
                         {isDone && <CheckCircle2 size={12} className="text-success" />}
                         {(status === "stopped" || status === "error") && <AlertCircle size={12} className="text-danger" />}
                         <span className="text-[11px] text-text-secondary">
-                          {isRunning && "Extracting..."}{isDone && "Complete"}{status === "stopped" && "Stopped"}{status === "error" && "Error"}
+                          {isRunning && "Extracting..."}{isPaused && "Paused"}{isDone && "Complete"}{status === "stopped" && "Stopped"}{status === "error" && "Error"}
                         </span>
                       </div>
                       <span className="text-[11px] text-text-muted font-mono">{Math.round(progress)}%</span>
@@ -411,14 +437,14 @@ function Dashboard({ user, onSignOut }: { user: User; onSignOut: () => void }) {
                     <div className="h-1.5 bg-progress-bg rounded-full overflow-hidden">
                       <motion.div
                         className="h-full rounded-full"
-                        style={{ background: isDone ? "var(--success)" : status === "error" ? "var(--danger)" : "var(--accent)" }}
+                        style={{ background: isDone ? "var(--success)" : status === "error" ? "var(--danger)" : isPaused ? "var(--warning, #f59e0b)" : "var(--accent)" }}
                         initial={{ width: 0 }} animate={{ width: `${progress}%` }}
                         transition={{ duration: 0.3 }}
                       />
                     </div>
                     {resultCount > 0 && (
                       <p className="text-[11px] text-text-secondary mt-2">
-                        <span className="font-bold text-text">{resultCount}</span> records {isDone ? "extracted" : "so far"}
+                        <span className="font-bold text-text">{resultCount}</span> records {isDone ? "extracted" : isPaused ? "so far (paused)" : "so far"}
                       </p>
                     )}
                   </div>
