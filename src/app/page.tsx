@@ -19,18 +19,6 @@ interface Stats { total?: number; with_website?: number; with_email?: number; wi
 interface Batch { batch_id: string; source_url: string; mode: string; created_at: string; count: number; }
 interface DataRecord { id: number; name: string; website: string; emails: string; phone: string; state: string; mode: string; created_at: string; }
 
-// "All" -> no limit · "8" -> pages 1-8 · "4-8" -> pages 4-8
-function parsePageRange(input: string): { start_page: number | null; max_pages: number | null } {
-  const v = input.trim().toLowerCase();
-  if (v === "" || v === "all") return { start_page: null, max_pages: null };
-  if (v.includes("-")) {
-    const [a, b] = v.split("-", 2);
-    const start = parseInt(a) || 1;
-    const end = parseInt(b) || null;
-    return { start_page: start, max_pages: end };
-  }
-  return { start_page: null, max_pages: parseInt(v) || null };
-}
 
 export default function Home() {
   const { user, loading, signOut } = useRequireAuth();
@@ -46,10 +34,13 @@ function Dashboard({ user, onSignOut }: { user: User; onSignOut: () => void }) {
 
   // Extractor state
   const [url, setUrl] = useState("");
-  const [mode, setMode] = useState<"fast" | "deep">("fast");
-  const [pages, setPages] = useState("All");
-  const [pagesOpen, setPagesOpen] = useState(false);
-  const pagesRef = useRef<HTMLDivElement>(null);
+  const [mode, _setMode] = useState<"fast" | "deep">(() => {
+    try { const v = localStorage.getItem("hm_mode"); if (v === "fast" || v === "deep") return v; } catch {}
+    return "fast";
+  });
+  const setMode = (m: "fast" | "deep") => { _setMode(m); try { localStorage.setItem("hm_mode", m); } catch {} };
+  const [pageFrom, setPageFrom] = useState("");
+  const [pageTo, setPageTo] = useState("");
   const [status, setStatus] = useState<Status>("idle");
   const [progress, setProgress] = useState(0);
   const [logs, setLogs] = useState<string[]>([]);
@@ -77,13 +68,6 @@ function Dashboard({ user, onSignOut }: { user: User; onSignOut: () => void }) {
 
   useEffect(() => { document.documentElement.setAttribute("data-theme", theme); }, [theme]);
   useEffect(() => { if (logRef.current) logRef.current.scrollTop = logRef.current.scrollHeight; }, [logs]);
-  useEffect(() => {
-    const handler = (e: MouseEvent) => {
-      if (pagesRef.current && !pagesRef.current.contains(e.target as Node)) setPagesOpen(false);
-    };
-    document.addEventListener("mousedown", handler);
-    return () => document.removeEventListener("mousedown", handler);
-  }, []);
 
   // ── Extraction ──
   const attachStream = useCallback(async () => {
@@ -110,7 +94,8 @@ function Dashboard({ user, onSignOut }: { user: User; onSignOut: () => void }) {
     if (!url.trim() || !url.startsWith("http")) return;
     setStatus("running"); setProgress(0); setLogs([]); setResultCount(0); setStats({});
     try {
-      const { start_page, max_pages } = parsePageRange(pages);
+      const start_page = parseInt(pageFrom) || null;
+      const max_pages = parseInt(pageTo) || null;
       const res = await apiFetch("/api/extract", {
         method: "POST", headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ url: url.trim(), fast: mode === "fast", max_pages, start_page }),
@@ -123,7 +108,7 @@ function Dashboard({ user, onSignOut }: { user: User; onSignOut: () => void }) {
       }
       await attachStream();
     } catch { setStatus("error"); }
-  }, [url, mode, pages, attachStream]);
+  }, [url, mode, pageFrom, pageTo, attachStream]);
 
   const stopExtraction = async () => { try { await apiFetch("/api/stop", { method: "POST" }); } catch {} };
 
@@ -344,50 +329,29 @@ function Dashboard({ user, onSignOut }: { user: User; onSignOut: () => void }) {
                     </div>
                   </button>
 
-                  {/* Pages */}
-                  <div ref={pagesRef} className="relative flex flex-col items-center justify-center border border-border rounded-xl px-3 min-w-[88px]">
-                    <span className="text-[9px] text-text-muted uppercase tracking-wider font-medium">Pages</span>
-                    <div className="flex items-center gap-0.5 mt-0.5">
+                  {/* Pages: From / To */}
+                  <div className="flex items-center gap-2 border border-border rounded-xl px-3 py-2">
+                    <div className="flex flex-col items-center">
+                      <span className="text-[9px] text-text-muted uppercase tracking-wider font-medium">From</span>
                       <input
-                        type="text" value={pages}
-                        title='e.g. "8" for pages 1-8, or "4-8" for pages 4 to 8'
-                        onChange={(e) => {
-                          const v = e.target.value;
-                          if (v === "" || /^\d{0,4}-?\d{0,4}$/.test(v) || v.toLowerCase() === "all") setPages(v);
-                        }}
-                        onFocus={() => setPagesOpen(true)}
+                        type="text" value={pageFrom} placeholder="1"
+                        onChange={(e) => { if (/^\d{0,4}$/.test(e.target.value)) setPageFrom(e.target.value); }}
                         disabled={isRunning}
-                        className="w-14 bg-transparent text-center text-sm text-text font-semibold outline-none
-                                   disabled:opacity-40"
+                        className="w-10 bg-transparent text-center text-sm text-text font-semibold outline-none
+                                   placeholder:text-text-muted/40 disabled:opacity-40 mt-0.5"
                       />
-                      <button
-                        onClick={() => !isRunning && setPagesOpen(!pagesOpen)}
-                        disabled={isRunning}
-                        className="text-text-muted hover:text-text-secondary cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed transition-colors"
-                      >
-                        <ChevronDown size={12} className={`transition-transform duration-200 ${pagesOpen ? "rotate-180" : ""}`} />
-                      </button>
                     </div>
-                    <AnimatePresence>
-                      {pagesOpen && (
-                        <motion.div
-                          initial={{ opacity: 0, y: -4 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -4 }}
-                          transition={{ duration: 0.15 }}
-                          className="absolute top-full mt-1.5 left-1/2 -translate-x-1/2 bg-card border border-border rounded-lg shadow-lg z-50 overflow-hidden min-w-[80px]"
-                        >
-                          {["All", "5", "10", "20", "50", "100"].map((opt) => (
-                            <button
-                              key={opt}
-                              onClick={() => { setPages(opt); setPagesOpen(false); }}
-                              className={`w-full px-4 py-2 text-xs text-left cursor-pointer transition-colors
-                                ${pages === opt ? "bg-accent/10 text-accent font-semibold" : "text-text-secondary hover:bg-card-hover"}`}
-                            >
-                              {opt}
-                            </button>
-                          ))}
-                        </motion.div>
-                      )}
-                    </AnimatePresence>
+                    <span className="text-text-muted text-xs font-medium mt-2">–</span>
+                    <div className="flex flex-col items-center">
+                      <span className="text-[9px] text-text-muted uppercase tracking-wider font-medium">To</span>
+                      <input
+                        type="text" value={pageTo} placeholder="All"
+                        onChange={(e) => { if (/^\d{0,4}$/.test(e.target.value)) setPageTo(e.target.value); }}
+                        disabled={isRunning}
+                        className="w-10 bg-transparent text-center text-sm text-text font-semibold outline-none
+                                   placeholder:text-text-muted/40 disabled:opacity-40 mt-0.5"
+                      />
+                    </div>
                   </div>
                 </div>
 
